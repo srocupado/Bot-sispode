@@ -54,6 +54,8 @@ node index.js
 │   ├── importar.js    fase 2 — grava /pautas/{id} no schema da extensão
 │   ├── ia.js          chamadas de IA (gemini/openai/anthropic) + teste de chave
 │   ├── perguntar.js   fase 3a — chat sobre nota técnica/pauta (chave do usuário)
+│   ├── roteador.js    fase 4 — classifica texto livre em intenção (JSON via LLM)
+│   ├── voz.js         fase 4 — transcrição de áudio (Gemini/OpenAI/whisper)
 │   ├── usuarios.js    perfis de IA por analista + allowlist dinâmica
 │   └── store.js       JSON local em dados/ (fora do git e do Firebase)
 ├── dados/             criado em runtime: usuarios.json, allowlist.json (no .gitignore)
@@ -89,5 +91,11 @@ re-copie o arquivo para cá preservando essas duas diferenças.
 1. ✅ **Fase 1** — `/pauta` + monitor de pauta nova
 2. ✅ **Fase 2** — `/importar` com confirmação + aprovação de analistas pelo admin
 3. ✅ **Fase 3a** — perfis de IA por usuário + `/perguntar` sobre análises salvas
-4. **Fase 3b** — `/analisar`: gera notas técnicas pelo bot (requer extração de módulos compartilhados da extensão)
-5. **Fase 4** — conversa natural (function calling) + mensagens de voz
+4. ✅ **Fase 4** — conversa natural + mensagens de voz (no privado): texto livre
+   vai a um roteador LLM na chave do próprio usuário, que classifica a intenção
+   (verificar pauta, importar, listar itens, perguntar, responder); áudio é
+   transcrito pelo provedor do usuário (usuários Anthropic: chave Gemini padrão
+   do bot em `TRANSCRIBE_GEMINI_KEY`). Ações que gravam continuam exigindo
+   confirmação por botão. Comandos explícitos seguem como atalho.
+5. **Fase 3b** — `/analisar`: gera notas técnicas pelo bot (requer extração de
+   módulos compartilhados da extensão — fase grande, fica por último)

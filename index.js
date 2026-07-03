@@ -6,7 +6,9 @@ const { verificarPautaNova, resumoPauta } = require('./src/pauta');
 const { prepararImportacao, gravarPauta } = require('./src/importar');
 const usuarios = require('./src/usuarios');
 const { testarProvedor, MODELOS_PADRAO } = require('./src/ia');
-const { perguntar, limparChat } = require('./src/perguntar');
+const { perguntar, limparChat, getChat, pautaMaisRecente } = require('./src/perguntar');
+const { rotear } = require('./src/roteador');
+const { transcrever } = require('./src/voz');
 
 const bot = new Bot(BOT_TOKEN);
 
@@ -52,7 +54,10 @@ function textoAjuda(userId) {
     '/ajuda — esta mensagem\n\n' +
     (perfil
       ? `Sua IA: ${perfil.provedor} (${perfil.modelo}).\n`
-      : 'Você ainda não configurou uma chave de IA — o /perguntar precisa dela. Me chame no privado e envie /config.\n') +
+      : 'Você ainda não configurou uma chave de IA — o /perguntar e a conversa livre precisam dela. Me chame no privado e envie /config.\n') +
+    '\nNo privado você também pode falar comigo em LINGUAGEM NATURAL (texto ou áudio 🎙), sem comandos: ' +
+    '“saiu pauta nova?”, “importa a pauta”, “o que o PL 1234/2026 muda?”. ' +
+    'Os comandos continuam funcionando como atalho.\n' +
     '\nO bot também avisa o grupo automaticamente quando sai pauta nova.';
 }
 
@@ -92,7 +97,7 @@ bot.command('ajuda', ctx => ctx.reply(textoAjuda(ctx.from.id)));
 // ============================================================
 //  /pauta — checagem manual
 // ============================================================
-bot.command('pauta', async ctx => {
+async function cmdPauta(ctx) {
   await ctx.reply('Verificando a Pauta da Semana…');
   try {
     const r = await verificarPautaNova();
@@ -110,7 +115,24 @@ bot.command('pauta', async ctx => {
     console.error('/pauta falhou:', e);
     return ctx.reply(`Erro ao verificar a pauta: ${e.message}`);
   }
-});
+}
+bot.command('pauta', cmdPauta);
+
+// Lista os itens da pauta mais recente salva no SisPode (roteador da fase 4).
+async function listarItens(ctx) {
+  let pauta;
+  try { pauta = await pautaMaisRecente(); }
+  catch (e) { return ctx.reply(`Erro ao consultar o SisPode: ${e.message}`); }
+  if (!pauta || !Array.isArray(pauta.itens) || !pauta.itens.length) {
+    return ctx.reply('Não encontrei nenhuma pauta salva no SisPode — use /importar (ou peça “importa a pauta”).');
+  }
+  const linhas = pauta.itens.map(it => {
+    const em = String(it.ementa || '').replace(/\s+/g, ' ').trim();
+    return `• ${it.sigla} ${it.numero}/${it.ano}${em ? ` — ${em.length > 80 ? em.slice(0, 80) + '…' : em}` : ''}`;
+  });
+  return responderLongo(ctx,
+    `📋 ${pauta.nome || pauta.titulo || 'Pauta'}${pauta.periodo ? ` (${pauta.periodo})` : ''} — ${pauta.itens.length} itens\n\n${linhas.join('\n')}`);
+}
 
 // ============================================================
 //  /importar — FASE 2 (sempre com confirmação por botão)
@@ -198,19 +220,7 @@ bot.command('removerchave', ctx => {
 // ============================================================
 //  /perguntar e /limpar — FASE 3a (Pergunte ao revisor via bot)
 // ============================================================
-bot.command('perguntar', async ctx => {
-  const perfil = usuarios.getPerfil(ctx.from.id);
-  if (!perfil) {
-    return ctx.reply('O /perguntar usa a SUA chave de IA e você ainda não configurou uma. Me chame no privado e envie /config.');
-  }
-  const texto = (ctx.match || '').trim();
-  if (!texto) {
-    return ctx.reply(
-      'Uso: /perguntar [proposição] <pergunta>\n' +
-      'Ex.: /perguntar PL 1234/2026 o que muda na lei atual?\n' +
-      'Depois da primeira pergunta, o item fica ativo e você pode perguntar direto: /perguntar e o prazo de vigência?\n' +
-      'Sem citar proposição (e sem item ativo), a pergunta vale para a pauta atual como um todo.');
-  }
+async function cmdPerguntar(ctx, texto, perfil) {
   const msgStatus = await ctx.reply('Preparando…');
   const onStatus = t => ctx.api.editMessageText(ctx.chat.id, msgStatus.message_id, t).catch(() => {});
   try {
@@ -223,6 +233,23 @@ bot.command('perguntar', async ctx => {
     await ctx.api.deleteMessage(ctx.chat.id, msgStatus.message_id).catch(() => {});
     return ctx.reply(`Erro ao consultar a IA: ${e.message}`);
   }
+}
+
+bot.command('perguntar', async ctx => {
+  const perfil = usuarios.getPerfil(ctx.from.id);
+  if (!perfil) {
+    return ctx.reply('O /perguntar usa a SUA chave de IA e você ainda não configurou uma. Me chame no privado e envie /config.');
+  }
+  const texto = (ctx.match || '').trim();
+  if (!texto) {
+    return ctx.reply(
+      'Uso: /perguntar [proposição] <pergunta>\n' +
+      'Ex.: /perguntar PL 1234/2026 o que muda na lei atual?\n' +
+      'Depois da primeira pergunta, o item fica ativo e você pode perguntar direto: /perguntar e o prazo de vigência?\n' +
+      'Sem citar proposição (e sem item ativo), a pergunta vale para a pauta atual como um todo.\n' +
+      'No privado, dá para perguntar sem comando nenhum — só mandar a pergunta (ou um áudio 🎙).');
+  }
+  return cmdPerguntar(ctx, texto, perfil);
 });
 
 bot.command('limpar', ctx => {
@@ -303,36 +330,114 @@ bot.on('callback_query:data', async ctx => {
 });
 
 // ============================================================
-//  Texto livre em DM — captura da chave de API do fluxo /config.
-//  (Na fase 4, o roteador de linguagem natural entra aqui.)
+//  Texto livre em DM — 1) captura da chave do fluxo /config;
+//  2) FASE 4: roteador de linguagem natural na chave do usuário.
 // ============================================================
+
+// Classifica a mensagem via LLM e executa a ação. Ações que gravam
+// (importar) continuam passando pela confirmação por botão — o roteador
+// nunca grava nada diretamente.
+async function executarMensagemLivre(ctx, textoLivre) {
+  const perfil = usuarios.getPerfil(ctx.from.id);
+  if (!perfil) {
+    return ctx.reply(
+      'Para conversar comigo em linguagem natural eu uso a SUA chave de IA — e você ainda não configurou uma. ' +
+      'Envie /config aqui no privado (leva 2 minutos). Enquanto isso, os comandos funcionam: /ajuda.');
+  }
+  let intent;
+  try {
+    const chatAtivo = getChat(ctx.from.id);
+    intent = await rotear({
+      perfil,
+      mensagem: textoLivre,
+      itemAtivo: chatAtivo?.modo === 'item' ? chatAtivo.itemLabel : null,
+    });
+  } catch (e) {
+    console.error('roteador falhou:', e);
+    return ctx.reply(`Não consegui interpretar via IA (${e.message}). Os comandos continuam valendo: /ajuda.`);
+  }
+  switch (intent.acao) {
+    case 'verificar_pauta': return cmdPauta(ctx);
+    case 'importar_pauta':  return iniciarImportacao(ctx);
+    case 'listar_itens':    return listarItens(ctx);
+    case 'responder':       return responderLongo(ctx, intent.resposta || 'Certo!');
+    case 'perguntar':
+    default: {
+      const texto = intent.proposicao ? `${intent.proposicao} ${intent.pergunta}` : intent.pergunta;
+      return cmdPerguntar(ctx, texto, perfil);
+    }
+  }
+}
+
 bot.on('message:text', async ctx => {
   if (ctx.chat.type !== 'private') return;
   const id = String(ctx.from.id);
-  const st = estadoConfig.get(id);
-  if (!st) return;
-  const chave = ctx.message.text.trim();
-  if (chave.startsWith('/')) return;   // comando no meio do fluxo — ignora aqui
+  const texto = ctx.message.text.trim();
 
-  // Apaga a mensagem com a chave ANTES de qualquer coisa (segurança).
-  await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id).catch(() => {});
-  await ctx.reply('🔑 Recebi a chave (apaguei sua mensagem). Validando com o provedor…');
-  try {
-    await testarProvedor(st.provedor, chave);
-  } catch (e) {
-    return ctx.reply(`✗ A chave não passou no teste do provedor: ${e.message}\nConfira e cole de novo, ou use /config para recomeçar.`);
+  // ---- Fluxo /config: a próxima mensagem é a chave de API ----
+  const st = estadoConfig.get(id);
+  if (st) {
+    if (texto.startsWith('/')) return;   // comando no meio do fluxo — ignora aqui
+    // Apaga a mensagem com a chave ANTES de qualquer coisa (segurança).
+    await ctx.api.deleteMessage(ctx.chat.id, ctx.message.message_id).catch(() => {});
+    await ctx.reply('🔑 Recebi a chave (apaguei sua mensagem). Validando com o provedor…');
+    try {
+      await testarProvedor(st.provedor, texto);
+    } catch (e) {
+      return ctx.reply(`✗ A chave não passou no teste do provedor: ${e.message}\nConfira e cole de novo, ou use /config para recomeçar.`);
+    }
+    estadoConfig.delete(id);
+    usuarios.setPerfil(id, {
+      nome: nomeDe(ctx.from),
+      provedor: st.provedor,
+      modelo: MODELOS_PADRAO[st.provedor],
+      apiKey: texto,
+    });
+    return ctx.reply(
+      `✓ Chave validada e salva (${st.provedor}, modelo ${MODELOS_PADRAO[st.provedor]}).\n` +
+      'Ela fica apenas nesta máquina. Veja com /minhachave, troque o modelo com /modelo, apague com /removerchave.\n\n' +
+      'Pronto! Agora é só conversar comigo — por texto ou áudio 🎙. Ex.: “o que o PL 1234/2026 muda na lei atual?”');
   }
-  estadoConfig.delete(id);
-  usuarios.setPerfil(id, {
-    nome: nomeDe(ctx.from),
-    provedor: st.provedor,
-    modelo: MODELOS_PADRAO[st.provedor],
-    apiKey: chave,
-  });
-  return ctx.reply(
-    `✓ Chave validada e salva (${st.provedor}, modelo ${MODELOS_PADRAO[st.provedor]}).\n` +
-    'Ela fica apenas nesta máquina. Veja com /minhachave, troque o modelo com /modelo, apague com /removerchave.\n\n' +
-    'Pronto! Já pode usar /perguntar. Ex.: /perguntar PL 1234/2026 qual o objetivo?');
+
+  // ---- Comando desconhecido: não vai ao LLM ----
+  if (texto.startsWith('/')) {
+    return ctx.reply('Não conheço esse comando — veja /ajuda. (Dica: no privado dá para escrever sem comando, em linguagem natural.)');
+  }
+
+  // ---- FASE 4: linguagem natural ----
+  return executarMensagemLivre(ctx, texto);
+});
+
+// ============================================================
+//  Voz (FASE 4) — transcreve no provedor do próprio usuário
+//  (usuários Anthropic: transcritor padrão do bot) e roteia como texto.
+// ============================================================
+bot.on(['message:voice', 'message:audio'], async ctx => {
+  if (ctx.chat.type !== 'private') return;
+  const perfil = usuarios.getPerfil(ctx.from.id);
+  if (!perfil) {
+    return ctx.reply('Para eu entender áudio, configure sua chave de IA primeiro: /config (a transcrição roda na sua chave).');
+  }
+  const media = ctx.message.voice || ctx.message.audio;
+  if ((media.file_size || 0) > 19 * 1024 * 1024) {
+    return ctx.reply('Áudio grande demais (limite ~20 MB do Telegram). Grave uma mensagem mais curta.');
+  }
+  const msgStatus = await ctx.reply('🎙 Transcrevendo…');
+  try {
+    const file = await ctx.getFile();
+    const res = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`);
+    if (!res.ok) throw new Error(`download do áudio falhou (HTTP ${res.status})`);
+    const buf = await res.arrayBuffer();
+    const texto = await transcrever(perfil, buf, media.mime_type || 'audio/ogg');
+    await ctx.api.deleteMessage(ctx.chat.id, msgStatus.message_id).catch(() => {});
+    if (!texto) return ctx.reply('Não consegui entender o áudio — tente de novo ou mande por texto.');
+    await ctx.reply(`🎙 Entendi: “${texto}”`);
+    return executarMensagemLivre(ctx, texto);
+  } catch (e) {
+    console.error('transcrição falhou:', e);
+    await ctx.api.deleteMessage(ctx.chat.id, msgStatus.message_id).catch(() => {});
+    return ctx.reply(`Erro na transcrição: ${e.message}`);
+  }
 });
 
 // ============================================================

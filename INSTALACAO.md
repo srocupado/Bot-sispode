@@ -39,7 +39,9 @@ Tempo estimado: 30–45 minutos. Nenhum passo exige abrir porta ou configurar ro
 3. Preencha `BOT_TOKEN`, `GRUPO_CHAT_ID`, `ALLOWED_USER_IDS` (os IDs dos
    analistas, separados por vírgula) e `ADMIN_USER_ID` (o seu ID — você
    receberá os pedidos de acesso com botão "Autorizar", sem precisar editar
-   o `.env` a cada analista novo). Salve.
+   o `.env` a cada analista novo). Opcional: `TRANSCRIBE_GEMINI_KEY` com uma
+   chave Gemini de cota gratuita (https://aistudio.google.com/apikey) — ela só
+   serve para transcrever áudios de analistas que usam Anthropic. Salve.
 4. Instale as dependências: `npm install`
 
 ## 5. Testar

@@ -233,4 +233,4 @@ async function perguntar({ userId, texto, perfil, onStatus }) {
   return { resposta, itemLabel: chat.itemLabel, modo: chat.modo };
 }
 
-module.exports = { perguntar, getChat, limparChat, extrairReferenciaItem, analiseMaisRecente, notaTextoPlano };
+module.exports = { perguntar, getChat, limparChat, extrairReferenciaItem, analiseMaisRecente, notaTextoPlano, pautaMaisRecente };

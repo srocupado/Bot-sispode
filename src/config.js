@@ -27,6 +27,10 @@ module.exports = {
 
   CRON_MINUTOS: Math.max(5, parseInt(process.env.CRON_MINUTOS, 10) || 30),
 
+  // Chave Gemini padrão do bot, usada SÓ para transcrever áudio de usuários
+  // cujo provedor não aceita áudio (Anthropic). Cota gratuita basta.
+  TRANSCRIBE_GEMINI_KEY: (process.env.TRANSCRIBE_GEMINI_KEY || '').trim(),
+
   // PDF oficial da Pauta da Semana (a Câmara sobrescreve o mesmo arquivo)
   PAUTA_URL: 'https://www.camara.leg.br/internet/plenario/pautadasemana/pauta_s.pdf',
 };

@@ -67,7 +67,30 @@ funciona no privado.
 - OpenAI: https://platform.openai.com/api-keys
 - Anthropic: https://console.anthropic.com/settings/keys
 
-## 4. Boas práticas
+## 4. Conversar sem comandos (texto ou áudio) 🎙
+
+**No privado**, depois de configurar sua chave, você não precisa decorar
+comando nenhum — é só escrever (ou mandar áudio):
+
+```
+saiu pauta nova?                       → checa o site da Câmara
+importa a pauta pro SisPode            → prepara e pede confirmação no botão
+o que tem na pauta dessa semana?       → lista os itens
+o que o PL 1234/2026 muda na lei?      → consulta a nota técnica salva
+e quem é o relator?                    → continua no mesmo PL
+```
+
+- Quem interpreta a sua mensagem é a **sua** IA (a chave do `/config`), então
+  isso só funciona com a chave configurada.
+- Mensagem de voz é transcrita pelo seu provedor (Gemini e OpenAI aceitam
+  áudio; quem usa Anthropic é transcrito pela chave padrão do bot) e o bot
+  mostra o que entendeu antes de responder.
+- Nada é gravado no SisPode sem você confirmar no botão — pedir "importa a
+  pauta" por texto ou áudio só abre a confirmação.
+- Os comandos (`/pauta`, `/importar`, `/perguntar`…) continuam funcionando e
+  são instantâneos/grátis (não passam pela IA). No grupo, use comandos.
+
+## 5. Boas práticas
 
 - Não cole chaves de API no grupo. Se colar por engano, revogue a chave no
   site do provedor e gere outra.
