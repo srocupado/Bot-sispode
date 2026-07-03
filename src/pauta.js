@@ -65,4 +65,4 @@ function resumoPauta(pauta, max = 8) {
   return linhas.join('\n') + resto;
 }
 
-module.exports = { verificarPautaNova, resumoPauta };
+module.exports = { verificarPautaNova, resumoPauta, baixarPautaAtual };

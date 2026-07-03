@@ -8,16 +8,24 @@ polling** (sem IP público, porta aberta ou webhook), e conversa com o mesmo
 Ele monitora a [Pauta da Semana oficial da Câmara](https://www.camara.leg.br/internet/plenario/pautadasemana/pauta_s.pdf)
 e avisa o grupo da equipe quando sai pauta de semana nova.
 
-## Comandos (fase 1)
+## Comandos (fases 1–3a)
 
 | Comando | O que faz |
 |---|---|
 | `/pauta` | Verifica se há Pauta da Semana nova no site da Câmara |
-| `/start`, `/ajuda` | Mostra a ajuda (para não autorizados, informa o próprio ID) |
+| `/importar` | Importa a pauta para o painel "Análise de Pauta" (confirmação por botão; avisa antes de sobrescrever) |
+| `/perguntar [proposição] <pergunta>` | Pergunta à IA sobre a nota técnica salva + documentos da matéria; sem proposição, vale para a pauta atual |
+| `/limpar` | Zera a conversa do `/perguntar` |
+| `/config` | Configura a chave de IA do analista (somente em DM; chave testada e mensagem apagada) |
+| `/modelo`, `/minhachave`, `/removerchave` | Gerência do perfil de IA |
+| `/start`, `/ajuda` | Ajuda (para não autorizados: informa o ID e encaminha pedido de acesso ao admin) |
 
 Além dos comandos, um monitor interno checa a pauta a cada `CRON_MINUTOS`
 (seg–sex, 7h–21h de Brasília) e anuncia **uma única vez** no grupo quando o
-período da pauta muda. Atualizações dentro da mesma semana não geram aviso.
+período da pauta muda — com botão "Importar para o SisPode" na mensagem.
+Atualizações dentro da mesma semana não geram aviso.
+
+Guia do usuário final: **[GUIA-ANALISTA.md](GUIA-ANALISTA.md)**.
 
 ## Instalação
 
@@ -36,15 +44,22 @@ node index.js
 ## Estrutura
 
 ```
-├── index.js           bot (grammY) — comandos + cron do monitor
+├── index.js           bot (grammY) — comandos, botões inline e cron do monitor
 ├── pauta-parser.js    parser do PDF da pauta — CÓPIA da extensão SisPode
 ├── src/
 │   ├── config.js      leitura/validação do .env
 │   ├── firebase.js    helpers REST do Realtime Database
 │   ├── parser.js      adapta o parser da extensão para Node (pdfjs-dist)
-│   └── pauta.js       download do PDF + detecção de pauta nova
+│   ├── pauta.js       download do PDF + detecção de pauta nova
+│   ├── importar.js    fase 2 — grava /pautas/{id} no schema da extensão
+│   ├── ia.js          chamadas de IA (gemini/openai/anthropic) + teste de chave
+│   ├── perguntar.js   fase 3a — chat sobre nota técnica/pauta (chave do usuário)
+│   ├── usuarios.js    perfis de IA por analista + allowlist dinâmica
+│   └── store.js       JSON local em dados/ (fora do git e do Firebase)
+├── dados/             criado em runtime: usuarios.json, allowlist.json (no .gitignore)
 ├── .env.example       modelo de configuração (copiar para .env)
-└── INSTALACAO.md      guia do administrador
+├── INSTALACAO.md      guia do administrador
+└── GUIA-ANALISTA.md   guia do usuário final
 ```
 
 ### Sobre o `pauta-parser.js`
@@ -58,14 +73,21 @@ re-copie o arquivo para cá preservando essas duas diferenças.
 ## Segurança
 
 - O token do bot fica **somente** no `.env` da máquina (no `.gitignore`).
-- Nada de segredo vai para o Firebase (o RTDB é aberto) nem para o git.
-- Só usuários listados em `ALLOWED_USER_IDS` usam os comandos; os demais
-  recebem apenas o próprio ID no `/start`, para pedir acesso ao administrador.
+- As chaves de IA dos analistas ficam em `dados/usuarios.json`, **local** e no
+  `.gitignore` — nunca no Firebase (o RTDB é aberto) nem no git. O `/config` só
+  funciona em DM, valida a chave com uma chamada de teste e apaga a mensagem
+  que a continha.
+- Acesso: `ALLOWED_USER_IDS` do `.env` **+** allowlist dinâmica
+  (`dados/allowlist.json`), alimentada pelo botão "Autorizar" que o
+  `ADMIN_USER_ID` recebe a cada pedido de acesso. Não autorizados recebem
+  apenas o próprio ID no `/start`.
+- Toda ação que **grava** no Firebase (`/importar`) pede confirmação por botão
+  inline, com aviso explícito quando vai sobrescrever pauta existente.
 
-## Fases seguintes (planejadas)
+## Fases
 
-1. ✅ **Fase 1** — `/pauta` + monitor de pauta nova (este repositório)
-2. `/importar` — importa a pauta para o painel "Análise de Pauta" do SisPode, com confirmação
-3. Perfis por usuário (chave de IA própria, em DM) + `/perguntar` sobre análises salvas
-4. `/analisar` — gera notas técnicas pelo bot (requer extração de módulos compartilhados da extensão)
-5. Conversa natural (function calling) + mensagens de voz
+1. ✅ **Fase 1** — `/pauta` + monitor de pauta nova
+2. ✅ **Fase 2** — `/importar` com confirmação + aprovação de analistas pelo admin
+3. ✅ **Fase 3a** — perfis de IA por usuário + `/perguntar` sobre análises salvas
+4. **Fase 3b** — `/analisar`: gera notas técnicas pelo bot (requer extração de módulos compartilhados da extensão)
+5. **Fase 4** — conversa natural (function calling) + mensagens de voz

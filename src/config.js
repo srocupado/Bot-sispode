@@ -22,6 +22,9 @@ module.exports = {
   ALLOWED_USER_IDS: (process.env.ALLOWED_USER_IDS || '')
     .split(',').map(s => s.trim()).filter(Boolean),
 
+  // Administrador: recebe pedidos de acesso e autoriza novos analistas.
+  ADMIN_USER_ID: (process.env.ADMIN_USER_ID || '').trim(),
+
   CRON_MINUTOS: Math.max(5, parseInt(process.env.CRON_MINUTOS, 10) || 30),
 
   // PDF oficial da Pauta da Semana (a Câmara sobrescreve o mesmo arquivo)

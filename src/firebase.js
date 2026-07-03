@@ -2,8 +2,10 @@
 const { FIREBASE_URL } = require('./config');
 
 // Helpers REST mínimos — mesmo padrão dos módulos da extensão.
-async function fbGet(path) {
-  const r = await fetch(`${FIREBASE_URL}${path}.json`);
+// `params` opcional vira query string (ex.: { shallow: 'true' }).
+async function fbGet(path, params) {
+  const qs = params ? '?' + new URLSearchParams(params).toString() : '';
+  const r = await fetch(`${FIREBASE_URL}${path}.json${qs}`);
   if (!r.ok) throw new Error(`Firebase GET ${r.status}`);
   return r.json();
 }

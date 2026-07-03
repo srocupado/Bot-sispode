@@ -36,8 +36,10 @@ Tempo estimado: 30–45 minutos. Nenhum passo exige abrir porta ou configurar ro
    copy .env.example .env
    notepad .env
    ```
-3. Preencha `BOT_TOKEN`, `GRUPO_CHAT_ID` e `ALLOWED_USER_IDS` (os IDs dos
-   analistas, separados por vírgula). Salve.
+3. Preencha `BOT_TOKEN`, `GRUPO_CHAT_ID`, `ALLOWED_USER_IDS` (os IDs dos
+   analistas, separados por vírgula) e `ADMIN_USER_ID` (o seu ID — você
+   receberá os pedidos de acesso com botão "Autorizar", sem precisar editar
+   o `.env` a cada analista novo). Salve.
 4. Instale as dependências: `npm install`
 
 ## 5. Testar
